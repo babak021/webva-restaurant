@@ -1,0 +1,12 @@
+node_modules/
+*.key
+*.pem
+*.keystore
+*.sqlite
+storage/config.php
+storage/installed.lock
+.env
+.agent/
+.hermes/
+.tmp/
+dist/

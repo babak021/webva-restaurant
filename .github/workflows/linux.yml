@@ -1,0 +1,61 @@
+name: Linux CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  businessos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: businessos/package-lock.json
+      - run: npm ci
+        working-directory: businessos
+      - run: npm test
+        working-directory: businessos
+      - run: npm run typecheck
+        working-directory: businessos
+
+  core-php:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: sodium, pdo_sqlite, curl
+      - name: Run Core tests when implementation exists
+        shell: bash
+        run: |
+          if [[ -f webva-core/tests/run.sh ]]; then
+            bash webva-core/tests/run.sh
+          elif [[ -f webva-core/tests/run.php ]]; then
+            php -d zend.assertions=1 -d assert.exception=1 webva-core/tests/run.php
+          else
+            echo 'WEBVA Core tests not implemented yet; PHP runtime/extensions verified.'
+          fi
+
+  secret-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject credential and database artifacts in tracked files
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -Ei '(^|/)(\.env([^/]*)?|.*\.(key|pem|keystore|sqlite|db))$'; then
+            echo 'Forbidden secret/database file is tracked.' >&2
+            exit 1
+          fi
+          if git ls-files | grep -E '(^|/)(node_modules|dist)/'; then
+            echo 'Generated dependency/build output is tracked.' >&2
+            exit 1
+          fi
