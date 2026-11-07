@@ -18,6 +18,20 @@ export async function createApp(opts: { db: Db; adminPassword: string; licenseMo
     return reply.code(500).send({ error: 'internal' });
   });
 
+  app.post('/journals',async(req,reply)=>{
+    const bearer=/^Bearer (.+)$/.exec(req.headers.authorization??'');const userId=bearer&&sessions.get(sha256(bearer[1]));if(!userId)return reply.code(401).send({error:'unauthorized'});if((opts.licenseMode??'unlicensed')!=='active')return reply.code(423).send({error:'license_read_only'});
+    const body=req.body as {description?:unknown;lines?:unknown};const key=req.headers['idempotency-key'];
+    if(typeof key!=='string'||key.length<8||key.length>100||typeof body?.description!=='string'||!body.description.trim()||body.description.length>300||!Array.isArray(body.lines)||body.lines.length<2||body.lines.length>100)return reply.code(400).send({error:'invalid_input'});
+    const description=(body.description as string).trim();
+    const lines=body.lines as {accountCode?:unknown;debitToman?:unknown;creditToman?:unknown}[];
+    if(lines.some(x=>Object.keys(x).some(k=>!['accountCode','debitToman','creditToman'].includes(k))||typeof x.accountCode!=='string'||!/^\d{1,6}$/.test(x.accountCode)||typeof x.debitToman!=='string'||typeof x.creditToman!=='string'||!/^\d+$/.test(x.debitToman)||!/^\d+$/.test(x.creditToman)||x.debitToman.length>18||x.creditToman.length>18||((x.debitToman==='0')===(x.creditToman==='0'))))return reply.code(400).send({error:'invalid_journal_line'});
+    const debit=lines.reduce((n,x)=>n+BigInt(x.debitToman as string),0n),credit=lines.reduce((n,x)=>n+BigInt(x.creditToman as string),0n);if(debit!==credit||debit>9223372036854775807n)return reply.code(400).send({error:'journal_unbalanced'});
+    try{const result=await db.tx(async q=>{const claimed=await q.query<{key:string}>("INSERT INTO idempotency_keys(key,response) VALUES($1,'{}'::jsonb) ON CONFLICT DO NOTHING RETURNING key",[key]);if(!claimed.rows.length){const c=(await q.query<{response:Record<string,string>}>('SELECT response FROM idempotency_keys WHERE key=$1',[key])).rows[0];if(!c||c.response.id===undefined)throw new HttpError(409,'request_in_progress');return {response:c.response,replay:true};}
+      for(const x of lines){const a=await q.query('SELECT 1 FROM accounts WHERE code=$1',[x.accountCode]);if(!a.rows.length)throw new HttpError(400,'account_not_found');}
+      const entry=(await q.query<{id:string}>("INSERT INTO journal_entries(description,ref_type) VALUES($1,'manual') RETURNING id",[description])).rows[0];for(const x of lines)await q.query('INSERT INTO journal_lines(entry_id,account_code,debit,credit) VALUES($1,$2,$3,$4)',[entry.id,x.accountCode,x.debitToman,x.creditToman]);
+      const response={id:String(entry.id)};await q.query('UPDATE idempotency_keys SET response=$2::jsonb WHERE key=$1',[key,JSON.stringify(response)]);await q.query("INSERT INTO audit_logs(user_id,action,entity,entity_id,data) VALUES($1,'journal_create','journal_entry',$2,$3::jsonb)",[userId,entry.id,JSON.stringify(response)]);return {response,replay:false};});return reply.code(result.replay?200:201).send(result.response);
+    }catch(e){if(e instanceof HttpError)return reply.code(e.status).send({error:e.message});throw e;}
+  });
   app.get('/reports/trial-balance', async (req, reply) => {
     const bearer=/^Bearer (.+)$/.exec(req.headers.authorization ?? '');
     const userId=bearer && sessions.get(sha256(bearer[1]));
