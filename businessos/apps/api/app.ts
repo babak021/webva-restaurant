@@ -19,6 +19,58 @@ export async function createApp(opts: { db: Db; adminPassword: string; licenseMo
   });
 
   app.get('/health', async () => ({ ok: true, license: opts.licenseMode ?? 'unlicensed' }));
+  app.post('/purchases/receive', async (req, reply) => {
+    const bearer=/^Bearer (.+)$/.exec(req.headers.authorization ?? '');
+    const userId=bearer && sessions.get(sha256(bearer[1]));
+    if (!userId) return reply.code(401).send({error:'unauthorized'});
+    if ((opts.licenseMode ?? 'unlicensed') !== 'active') return reply.code(423).send({error:'license_read_only'});
+    const body=req.body as {warehouseId?:unknown;supplierName?:unknown;items?:unknown};
+    const key=req.headers['idempotency-key'];
+    if (!Number.isSafeInteger(body?.warehouseId) || (body.warehouseId as number)<1 || typeof body.supplierName!=='string' || !body.supplierName.trim() || body.supplierName.length>200 || typeof key!=='string' || key.length<8 || key.length>100 || !Array.isArray(body.items) || !body.items.length || body.items.length>200) return reply.code(400).send({error:'invalid_input'});
+    const items=body.items as {productId?:unknown;qty?:unknown;unitCostToman?:unknown}[];
+    if (items.some(i=>Object.keys(i).some(k=>!['productId','qty','unitCostToman'].includes(k)) || !Number.isSafeInteger(i.productId) || (i.productId as number)<1 || !Number.isSafeInteger(i.qty) || (i.qty as number)<1 || (i.qty as number)>1_000_000 || typeof i.unitCostToman!=='string' || !/^(0|[1-9][0-9]*)$/.test(i.unitCostToman) || i.unitCostToman.length>18)) return reply.code(400).send({error:'invalid_input'});
+    if(new Set(items.map(i=>i.productId)).size!==items.length) return reply.code(400).send({error:'duplicate_product_lines'});
+    const supplierName=(body.supplierName as string).trim();
+    try {
+      const result=await db.tx(async q=>{
+        const claimed=await q.query<{key:string}>("INSERT INTO idempotency_keys(key,response) VALUES($1,'{}'::jsonb) ON CONFLICT DO NOTHING RETURNING key",[key]);
+        if (!claimed.rows.length) {
+          const cached=(await q.query<{response:Record<string,string>}>('SELECT response FROM idempotency_keys WHERE key=$1',[key])).rows[0];
+          if (!cached || cached.response.id===undefined) throw new HttpError(409,'request_in_progress');
+          return {response:cached.response,replay:true};
+        }
+        const supplier=(await q.query<{id:string}>("INSERT INTO suppliers(name) VALUES($1) ON CONFLICT(name) DO UPDATE SET name=EXCLUDED.name RETURNING id",[supplierName])).rows[0];
+        let total=0n; let lineItems:{productId:unknown;qty:unknown;cost:bigint}[]=[];
+        for(const item of items) {
+          const cost=BigInt(item.unitCostToman as string), qty=BigInt(item.qty as number);
+          if(cost*qty>9223372036854775807n) throw new HttpError(400,'amount_overflow');
+          const updated=await q.query<{id:string}>('UPDATE stock_balances SET qty=qty+$3,avg_cost_toman=((qty*avg_cost_toman)+($3::bigint*$4::bigint))/(qty+$3) WHERE warehouse_id=$1 AND product_id=$2 RETURNING product_id AS id',[body.warehouseId,item.productId,item.qty,String(cost)]);
+          if(!updated.rows[0]) {
+            const product=(await q.query<{id:string}>('SELECT id FROM products WHERE id=$1',[item.productId])).rows[0];
+            if(!product) throw new HttpError(404,'product_not_found');
+            await q.query('INSERT INTO stock_balances(warehouse_id,product_id,qty,avg_cost_toman) VALUES($1,$2,$3,$4)',[body.warehouseId,item.productId,item.qty,String(cost)]);
+          }
+          total+=cost*qty; lineItems.push({productId:item.productId,qty:item.qty,cost});
+        }
+        if(total>9223372036854775807n) throw new HttpError(400,'amount_overflow');
+        const entry=(await q.query<{id:string}>("INSERT INTO journal_entries(description,ref_type) VALUES($1,'purchase') RETURNING id",[`خرید ${supplierName}`])).rows[0];
+        const purchase=(await q.query<{id:string}>("INSERT INTO purchases(supplier_id,warehouse_id,user_id,total_toman,journal_entry_id) VALUES($1,$2,$3,$4,$5) RETURNING id",[supplier.id,body.warehouseId,userId,String(total),entry.id])).rows[0];
+        for(const item of lineItems) await q.query('INSERT INTO purchase_items(purchase_id,product_id,qty,unit_cost_toman) VALUES($1,$2,$3,$4)',[purchase.id,item.productId,item.qty,String(item.cost)]);
+        await q.query('INSERT INTO journal_lines(entry_id,account_code,debit,credit) VALUES($1,\'1104\',$2,0),($1,\'2101\',0,$2)',[entry.id,String(total)]);
+        for(const item of items) await q.query("INSERT INTO stock_movements(warehouse_id,product_id,qty,unit_cost_toman,ref_type,ref_id) VALUES($1,$2,$3,$4,'purchase',$5)",[body.warehouseId,item.productId,item.qty,item.unitCostToman,purchase.id]);
+        const response={id:String(purchase.id),total_toman:String(total)};
+        await q.query('UPDATE idempotency_keys SET response=$2::jsonb WHERE key=$1',[key,JSON.stringify(response)]);
+        await q.query("INSERT INTO audit_logs(user_id,action,entity,entity_id,data) VALUES($1,'purchase_receive','purchase',$2,$3::jsonb)",[userId,purchase.id,JSON.stringify(response)]);
+        return {response,replay:false};
+      });
+      return reply.code(result.replay?200:201).send(result.response);
+    } catch(e) {
+      if(e instanceof HttpError) return reply.code(e.status).send({error:e.message});
+      if((e as {code?:string}).code==='23503') return reply.code(404).send({error:'record_not_found'});
+      throw e;
+    }
+  });
+
   app.post('/auth/login', async (req, reply) => {
     const body = req.body as { username?: unknown; password?: unknown };
     if (typeof body?.username !== 'string' || typeof body?.password !== 'string' || body.password.length > 200) return reply.code(400).send({ error: 'invalid_input' });
