@@ -18,6 +18,16 @@ export async function createApp(opts: { db: Db; adminPassword: string; licenseMo
     return reply.code(500).send({ error: 'internal' });
   });
 
+  app.get('/reports/trial-balance', async (req, reply) => {
+    const bearer=/^Bearer (.+)$/.exec(req.headers.authorization ?? '');
+    const userId=bearer && sessions.get(sha256(bearer[1]));
+    if(!userId) return reply.code(401).send({error:'unauthorized'});
+    const query=req.query as {from?:string;to?:string};
+    if((query.from&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(query.from))||(query.to&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(query.to))) return reply.code(400).send({error:'invalid_date'});
+    const rows=(await db.query<{code:string;name:string;debit_toman:string;credit_toman:string}>('SELECT a.code,a.name,COALESCE(sum(l.debit),0)::text debit_toman,COALESCE(sum(l.credit),0)::text credit_toman FROM accounts a LEFT JOIN journal_lines l ON l.account_code=a.code LEFT JOIN journal_entries e ON e.id=l.entry_id AND ($1::date IS NULL OR e.at >= $1::date) AND ($2::date IS NULL OR e.at < $2::date + interval \'1 day\') GROUP BY a.code,a.name ORDER BY a.code',[query.from??null,query.to??null])).rows;
+    const debit=rows.reduce((n,r)=>n+BigInt(r.debit_toman),0n),credit=rows.reduce((n,r)=>n+BigInt(r.credit_toman),0n);
+    return {accounts:rows,totals:{debit_toman:String(debit),credit_toman:String(credit),balanced:debit===credit}};
+  });
   app.get('/health', async () => ({ ok: true, license: opts.licenseMode ?? 'unlicensed' }));
   app.post('/purchases/receive', async (req, reply) => {
     const bearer=/^Bearer (.+)$/.exec(req.headers.authorization ?? '');
