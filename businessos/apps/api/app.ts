@@ -25,7 +25,9 @@ export async function createApp(opts: { db: Db; adminPassword: string; licenseMo
     const row = (await db.query<{ id:string; password_hash:string; failed_logins:number; locked_until:Date|null; is_active:boolean }>('SELECT id,password_hash,failed_logins,locked_until,is_active FROM users WHERE username=$1',[body.username])).rows[0];
     if (!row || !row.is_active || (row.locked_until && new Date(row.locked_until) > new Date()) || !(await verifyPassword(body.password,row.password_hash))) {
       if (row) await db.query('UPDATE users SET failed_logins=failed_logins+1,locked_until=CASE WHEN failed_logins+1>=5 THEN now()+interval \'15 minutes\' ELSE locked_until END WHERE id=$1',[row.id]);
-      return reply.code(row?.locked_until && new Date(row.locked_until)>new Date()?423:401).send({error:'invalid_credentials'});
+      const refreshed=row && (await db.query<{locked_until:Date|null}>('SELECT locked_until FROM users WHERE id=$1',[row.id])).rows[0];
+      const locked=Boolean(refreshed?.locked_until && new Date(refreshed.locked_until)>new Date());
+      return reply.code(locked?423:401).send({error:'invalid_credentials'});
     }
     await db.query('UPDATE users SET failed_logins=0,locked_until=NULL WHERE id=$1',[row.id]);
     const token=newToken(); sessions.set(sha256(token),row.id);
