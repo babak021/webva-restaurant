@@ -86,6 +86,45 @@ export async function createApp(opts: { db: Db; adminPassword: string; licenseMo
     return {token};
   });
 
+  app.post('/sales/:saleId/returns', async (req, reply) => {
+    const bearer=/^Bearer (.+)$/.exec(req.headers.authorization ?? '');
+    const userId=bearer && sessions.get(sha256(bearer[1]));
+    if(!userId) return reply.code(401).send({error:'unauthorized'});
+    if((opts.licenseMode ?? 'unlicensed')!=='active') return reply.code(423).send({error:'license_read_only'});
+    const {saleId}=req.params as {saleId:string};
+    if(!/^\d+$/.test(saleId)) return reply.code(400).send({error:'invalid_sale_id'});
+    const key=req.headers['idempotency-key']; const body=req.body as {items?:unknown};
+    if(typeof key!=='string'||key.length<8||key.length>100||!Array.isArray(body?.items)||!body.items.length||body.items.length>200) return reply.code(400).send({error:'invalid_input'});
+    const items=body.items as {productId?:unknown;qty?:unknown}[];
+    if(items.some(i=>Object.keys(i).some(k=>k!=='productId'&&k!=='qty')||!Number.isSafeInteger(i.productId)||(i.productId as number)<1||!Number.isSafeInteger(i.qty)||(i.qty as number)<1)||new Set(items.map(i=>i.productId)).size!==items.length) return reply.code(400).send({error:'invalid_input'});
+    try {
+      const result=await db.tx(async q=>{
+        const claimed=await q.query<{key:string}>("INSERT INTO idempotency_keys(key,response) VALUES($1,'{}'::jsonb) ON CONFLICT DO NOTHING RETURNING key",[key]);
+        if(!claimed.rows.length){const cached=(await q.query<{response:Record<string,string>}>('SELECT response FROM idempotency_keys WHERE key=$1',[key])).rows[0];if(!cached||cached.response.total_toman===undefined)throw new HttpError(409,'request_in_progress');return {response:cached.response,replay:true};}
+        const sale=(await q.query<{id:string;warehouse_id:string}>('SELECT id,warehouse_id FROM sales WHERE id=$1 FOR UPDATE',[saleId])).rows[0];if(!sale)throw new HttpError(404,'sale_not_found');
+        let total=0n,cogs=0n;const lines:{productId:unknown;qty:unknown;price:bigint;cost:bigint}[]=[];
+        for(const item of items){
+          const sold=(await q.query<{qty:string;unit_price_toman:string;unit_cost_toman:string}>('SELECT qty,unit_price_toman,unit_cost_toman FROM sales_items WHERE sale_id=$1 AND product_id=$2',[saleId,item.productId])).rows[0];if(!sold)throw new HttpError(404,'sale_item_not_found');
+          const refunded=(await q.query<{qty:string}>('SELECT COALESCE(sum(qty),0)::text qty FROM sales_return_items WHERE sale_id=$1 AND product_id=$2',[saleId,item.productId])).rows[0];
+          const qty=BigInt(item.qty as number);if(qty>BigInt(sold.qty)-BigInt(refunded.qty))throw new HttpError(409,'return_exceeds_sold_quantity');
+          const price=BigInt(sold.unit_price_toman),cost=BigInt(sold.unit_cost_toman);total+=qty*price;cogs+=qty*cost;lines.push({productId:item.productId,qty:item.qty,price,cost});
+        }
+        const journal=(await q.query<{id:string}>("INSERT INTO journal_entries(description,ref_type,ref_id) VALUES($1,'sales_return',$2) RETURNING id",[`مرجوعی فروش ${saleId}`,saleId])).rows[0];
+        const returned=(await q.query<{id:string}>("INSERT INTO sales_returns(sale_id,user_id,total_toman,journal_entry_id) VALUES($1,$2,$3,$4) RETURNING id",[saleId,userId,String(total),journal.id])).rows[0];
+        for(const item of lines){
+          await q.query('INSERT INTO sales_return_items(return_id,sale_id,product_id,qty,unit_price_toman,unit_cost_toman) VALUES($1,$2,$3,$4,$5,$6)',[returned.id,saleId,item.productId,item.qty,String(item.price),String(item.cost)]);
+          await q.query('UPDATE stock_balances SET qty=qty+$3 WHERE warehouse_id=$1 AND product_id=$2',[sale.warehouse_id,item.productId,item.qty]);
+          await q.query("INSERT INTO stock_movements(warehouse_id,product_id,qty,unit_cost_toman,ref_type,ref_id) VALUES($1,$2,$3,$4,'sales_return',$5)",[sale.warehouse_id,item.productId,item.qty,String(item.cost),returned.id]);
+        }
+        const journalLines:[string,bigint,bigint][]=[['4101',total,0n],['1101',0n,total],['1104',cogs,0n],['5101',0n,cogs]];
+        for(const [account,debit,credit] of journalLines)if(debit||credit)await q.query('INSERT INTO journal_lines(entry_id,account_code,debit,credit) VALUES($1,$2,$3,$4)',[journal.id,account,String(debit),String(credit)]);
+        const response={total_toman:String(total)};await q.query('UPDATE idempotency_keys SET response=$2::jsonb WHERE key=$1',[key,JSON.stringify(response)]);
+        await q.query("INSERT INTO audit_logs(user_id,action,entity,entity_id,data) VALUES($1,'sales_return','sales_return',$2,$3::jsonb)",[userId,returned.id,JSON.stringify(response)]);
+        return {response,replay:false};
+      });return reply.code(result.replay?200:201).send(result.response);
+    }catch(e){if(e instanceof HttpError)return reply.code(e.status).send({error:e.message});throw e;}
+  });
+
   app.post('/sales', async (req, reply) => {
     const bearer=/^Bearer (.+)$/.exec(req.headers.authorization ?? '');
     const userId=bearer && sessions.get(sha256(bearer[1]));

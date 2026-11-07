@@ -39,4 +39,5 @@ CREATE TABLE sales (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at times
   warehouse_id bigint NOT NULL REFERENCES warehouses, user_id bigint REFERENCES users,
   total bigint NOT NULL DEFAULT 0, journal_entry_id bigint REFERENCES journal_entries);
 CREATE TABLE sales_items (sale_id bigint NOT NULL REFERENCES sales ON DELETE CASCADE, product_id bigint NOT NULL REFERENCES products,
-  qty bigint NOT NULL CHECK (qty > 0), unit_price_toman bigint NOT NULL, unit_cost_toman bigint NOT NULL);
+  qty bigint NOT NULL CHECK (qty > 0), unit_price_toman bigint NOT NULL, unit_cost_toman bigint NOT NULL,
+  PRIMARY KEY(sale_id,product_id));
