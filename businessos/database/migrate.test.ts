@@ -23,8 +23,8 @@ async function seeded() {
   const db = fromPglite(new PGlite());
   await migrate(db);
   await db.exec(`INSERT INTO businesses(name) VALUES ('T'); INSERT INTO branches(business_id,name) VALUES (1,'B');
-    INSERT INTO warehouses(branch_id,name) VALUES (1,'W'); INSERT INTO products(sku,name,sale_price) VALUES ('P1','p',1000);
-    INSERT INTO stock_balances(warehouse_id,product_id,qty,avg_cost) VALUES (1,1,10,600);`);
+    INSERT INTO warehouses(branch_id,name) VALUES (1,'W'); INSERT INTO products(sku,name,sale_price_toman) VALUES ('P1','p',1000);
+    INSERT INTO stock_balances(warehouse_id,product_id,qty,avg_cost_toman) VALUES (1,1,10,600);`);
   return db;
 }
 test('unbalanced journal entry is rejected by DB', async () => {

@@ -1,0 +1,35 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+import { fromPglite } from './db.ts';
+import { migrate } from '../../database/migrate.ts';
+
+test('M1 sale API authenticates, prices in toman, prevents oversell, and deduplicates retries', async () => {
+  const db = fromPglite(new PGlite());
+  await migrate(db);
+  await db.exec(`INSERT INTO businesses(name) VALUES ('Test'); INSERT INTO branches(business_id,name) VALUES (1,'Main');
+    INSERT INTO warehouses(branch_id,name) VALUES (1,'Front'); INSERT INTO products(sku,name,sale_price_toman) VALUES ('P1','Item',1250);
+    INSERT INTO stock_balances(warehouse_id,product_id,qty,avg_cost_toman) VALUES (1,1,2,500);`);
+  const { createApp } = await import('./app.ts');
+  const { app } = await createApp({ db, adminPassword: 'correct horse battery', licenseMode: 'active' });
+  const token = await app.inject({ method:'POST', url:'/auth/login', payload:{ username:'admin', password:'correct horse battery' } });
+  assert.equal(token.statusCode, 200);
+  const auth = { authorization: `Bearer ${token.json().token}` };
+  const sale = (key:string, qty:number) => app.inject({method:'POST',url:'/sales',headers:{...auth,'idempotency-key':key},payload:{warehouseId:1,items:[{productId:1,qty}]}});
+  const first=await sale('sale-key-001',1);
+  assert.equal(first.statusCode,201);
+  assert.deepEqual(first.json(),{id:'1',total_toman:'1250'});
+  const replay=await sale('sale-key-001',1);
+  assert.deepEqual(replay.json(),first.json());
+  assert.equal((await sale('sale-key-002',2)).statusCode,409);
+  assert.equal((await sale('sale-key-003',1)).statusCode,201);
+  assert.equal(Number((await db.query<{qty:number|string}>('SELECT qty FROM stock_balances')).rows[0].qty),0);
+  const totals=(await db.query<{debit:string,credit:string}>('SELECT sum(debit)::text debit,sum(credit)::text credit FROM journal_lines')).rows[0];
+  assert.equal(totals.debit,totals.credit);
+  assert.equal((await app.inject({method:'POST',url:'/sales',headers:{'idempotency-key':'unauth-001'},payload:{warehouseId:1,items:[{productId:1,qty:1}]}})).statusCode,401);
+  const { app: readOnly } = await createApp({ db, adminPassword: 'correct horse battery', licenseMode: 'read_only' });
+  const readToken=await readOnly.inject({method:'POST',url:'/auth/login',payload:{username:'admin',password:'correct horse battery'}});
+  assert.equal((await readOnly.inject({method:'POST',url:'/sales',headers:{authorization:`Bearer ${readToken.json().token}`,'idempotency-key':'readonly-001'},payload:{warehouseId:1,items:[{productId:1,qty:1}]}})).statusCode,423);
+  await readOnly.close();
+  await app.close();
+});
