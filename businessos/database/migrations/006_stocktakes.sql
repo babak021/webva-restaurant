@@ -1,0 +1,2 @@
+CREATE TABLE stocktakes(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,warehouse_id bigint NOT NULL REFERENCES warehouses,user_id bigint REFERENCES users,status text NOT NULL DEFAULT 'open' CHECK(status IN('open','closed')),created_at timestamptz NOT NULL DEFAULT now(),closed_at timestamptz);
+CREATE TABLE stocktake_lines(stocktake_id bigint NOT NULL REFERENCES stocktakes ON DELETE CASCADE,product_id bigint NOT NULL REFERENCES products,system_qty bigint NOT NULL,counted_qty bigint,unit_cost_toman bigint NOT NULL,PRIMARY KEY(stocktake_id,product_id));
