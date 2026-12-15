@@ -3,8 +3,9 @@ const MGMT = ['admin', 'manager']; // management tier: owner + manager
 const { invoiceView, invoiceTotal, recalcTable, discountFor, getSetting } = require('../lib');
 const { parseToman, str, rdiv } = require('../util');
 const { isEffective } = require('../modules');
-const { consumeForInvoice, snapshotCosts } = require('../stock');
+const { consumeForInvoice, snapshotCosts, move } = require('../stock');
 const posting = require('../posting');
+const ledger = require('../ledger');
 
 const METHODS = { cash: 'cash', 'نقدی': 'cash', card: 'card', pos: 'card', card_pos: 'card', 'کارتخوان': 'card', online: 'online', gateway: 'online', 'آنلاین': 'online', 'درگاه': 'online' };
 
@@ -106,18 +107,43 @@ function posRouter(db, audit) {
     res.json(invoiceView(db, inv.id));
   });
 
+  // Void: open invoice = cancel the bill. Settled invoice = refund: reverse its sale/COGS vouchers, return consumed stock,
+  // take back loyalty points and take the money out of the voiding cashier's drawer (shift close). One transaction: all or nothing.
   r.post('/invoices/:id/void', (req, res) => {
     if (!MGMT.includes(req.user.role)) return res.status(403).json({ error: 'forbidden' });
     const reason = str(req.body?.reason, 300);
     if (!reason) return res.status(400).json({ error: 'reason_required' });
     const inv = db.prepare('SELECT * FROM invoices WHERE id=?').get(req.params.id);
     if (!inv) return res.status(404).json({ error: 'not_found' });
-    if (inv.status !== 'open') return res.status(409).json({ error: 'not_open' }); // ponytail: refunding settled invoices arrives with accounting (M5)
-    db.transaction(() => {
-      db.prepare("UPDATE invoices SET status='void', void_reason=? WHERE id=?").run(reason, inv.id);
-      recalcTable(db, inv.table_id);
-    })();
-    audit(req.user, 'invoice.void', String(inv.id), { reason });
+    if (inv.status === 'void') return res.status(409).json({ error: 'already_void' });
+    const ein = inv.status === 'settled' && db.prepare('SELECT id, status FROM einvoices WHERE invoice_id=?').get(inv.id);
+    if (ein && ['exported', 'sent_manual'].includes(ein.status)) return res.status(409).json({ error: 'einvoice_sent' }); // already reported to the tax system: cancel there first
+    const ref = `invoice:${inv.id}`;
+    try {
+      db.transaction(() => {
+        if (inv.status === 'settled') {
+          const own = shiftOf(req.user), orig = db.prepare('SELECT id FROM shifts WHERE id=? AND closed_at IS NULL').get(inv.shift_id);
+          for (const v of db.prepare("SELECT id FROM journal_vouchers WHERE ref=? AND source IN ('sale','cogs') AND id NOT IN (SELECT original_id FROM voucher_reversals)").all(ref))
+            ledger.reverse(db, v.id, `ابطال فاکتور ${inv.id}: ${reason}`, req.user.id);
+          for (const m of db.prepare("SELECT item_id, qty_delta, value_delta_toman FROM stock_moves WHERE ref=? AND type='consume'").all(ref))
+            move(db, { itemId: m.item_id, type: 'adjust', qtyDelta: -m.qty_delta, valueDelta: -m.value_delta_toman, reason: 'ابطال فاکتور', ref: `void:${ref}`, userId: req.user.id });
+          for (const p of db.prepare('SELECT customer_id, SUM(delta) d FROM points_log WHERE ref=? GROUP BY customer_id HAVING d > 0').all(ref)) {
+            const have = db.prepare('SELECT points FROM customers WHERE id=?').get(p.customer_id).points, take = Math.min(have, p.d); // points already spent cannot go below zero
+            db.prepare('UPDATE customers SET points = points - ? WHERE id=?').run(take, p.customer_id);
+            db.prepare('INSERT INTO points_log(customer_id, delta, reason, ref, user_id) VALUES (?,?,?,?,?)').run(p.customer_id, -take, 'ابطال فاکتور', ref, req.user.id);
+          }
+          if (ein) db.prepare('DELETE FROM einvoices WHERE id=?').run(ein.id); // draft/failed: never sent, just drop it
+          db.prepare("UPDATE invoices SET status='void', void_reason=?, voided_at=CURRENT_TIMESTAMP, void_shift_id=? WHERE id=?").run(reason, own?.id ?? orig?.id ?? null, inv.id);
+        } else {
+          db.prepare("UPDATE invoices SET status='void', void_reason=?, voided_at=CURRENT_TIMESTAMP WHERE id=?").run(reason, inv.id);
+          recalcTable(db, inv.table_id);
+        }
+      })();
+    } catch (e) {
+      if (e instanceof ledger.AcctError) return res.status(e.status).json({ error: e.code });
+      throw e;
+    }
+    audit(req.user, 'invoice.void', String(inv.id), { reason, was: inv.status });
     res.json(invoiceView(db, inv.id));
   });
 
@@ -138,7 +164,9 @@ function posRouter(db, audit) {
     if (!s) return res.status(409).json({ error: 'no_open_shift' });
     const counted = parseToman(req.body?.counted_cash);
     if (counted === null) return res.status(400).json({ error: 'invalid_amount' });
-    const sum = (m) => db.prepare('SELECT COALESCE(SUM(amount_toman),0) s FROM payments WHERE shift_id=? AND method=?').get(s.id, m).s;
+    // refunds of invoices voided during this shift leave this drawer (settled+voided in the same shift nets to zero)
+    const sum = (m) => db.prepare('SELECT COALESCE(SUM(amount_toman),0) s FROM payments WHERE shift_id=? AND method=?').get(s.id, m).s
+      - db.prepare('SELECT COALESCE(SUM(p.amount_toman),0) s FROM payments p JOIN invoices i ON i.id=p.invoice_id WHERE i.void_shift_id=? AND p.method=?').get(s.id, m).s;
     const cash = sum('cash'), card = sum('card'), online = sum('online');
     const expected = s.opening_cash_toman + cash, diff = counted - expected;
     db.prepare("UPDATE shifts SET closed_at=CURRENT_TIMESTAMP, counted_cash_toman=?, cash_sales_toman=?, card_sales_toman=?, difference_toman=? WHERE id=?").run(counted, cash, card, diff, s.id);

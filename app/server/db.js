@@ -309,6 +309,10 @@ function openDb(path = ':memory:') {
     BEGIN SELECT RAISE(ABORT, 'immutable'); END;`);
   db.exec(`CREATE TRIGGER IF NOT EXISTS voucher_reversals_no_update BEFORE UPDATE ON voucher_reversals BEGIN SELECT RAISE(ABORT, 'immutable'); END;
     CREATE TRIGGER IF NOT EXISTS voucher_reversals_no_delete BEFORE DELETE ON voucher_reversals BEGIN SELECT RAISE(ABORT, 'immutable'); END;`); // un-reversing would silently re-open a cancelled voucher
+  // Voiding a settled invoice: when and in which cash drawer (shift) the refund happened. Column check instead of a migration: no schema version bump.
+  const invCols = db.prepare('PRAGMA table_info(invoices)').all().map((c) => c.name);
+  if (!invCols.includes('voided_at')) db.exec('ALTER TABLE invoices ADD COLUMN voided_at TEXT');
+  if (!invCols.includes('void_shift_id')) db.exec('ALTER TABLE invoices ADD COLUMN void_shift_id INTEGER REFERENCES shifts(id)');
   require('./accounts').seedAccounts(db);
   // Idempotent seeds on every boot (never gated on count===0): new modules appear on upgrade.
   const flag = db.prepare('INSERT OR IGNORE INTO module_flags(key, enabled) VALUES (?, 1)');

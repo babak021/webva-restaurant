@@ -28,8 +28,16 @@ async function api(method, url, body, raw) {
 const ERR = { license_required: 'دوره آزمایشی/لایسنس تمام شده است؛ فقط مشاهده ممکن است.', forbidden: 'دسترسی ندارید', module_disabled: 'این ماژول غیرفعال است', amount_mismatch: 'مبلغ پرداخت با مبلغ قابل پرداخت برابر نیست',
   no_open_shift: 'ابتدا شیفت صندوق را باز کنید', invalid: 'اطلاعات وارد شده نامعتبر است', mobile_exists: 'این شماره قبلاً ثبت شده', unbalanced: 'سند متوازن نیست', period_closed: 'دوره مالی بسته است',
   sms_not_configured: 'پنل پیامک تنظیم نشده', exceeds_stock: 'بیشتر از موجودی است', invalid_transition: 'تغییر وضعیت مجاز نیست', duplicate_sayad: 'شناسه صیاد تکراری است', invalid_license: 'لایسنس نامعتبر است یا برای این دستگاه نیست',
-  already_setup: 'راه‌اندازی اولیه قبلاً انجام شده است؛ لطفاً وارد شوید.', username_exists: 'این نام کاربری قبلاً ثبت شده است.' };
+  already_setup: 'راه‌اندازی اولیه قبلاً انجام شده است؛ لطفاً وارد شوید.', username_exists: 'این نام کاربری قبلاً ثبت شده است.',
+  already_void: 'این فاکتور قبلاً ابطال شده است', reason_required: 'دلیل ابطال را بنویسید', einvoice_sent: 'صورتحساب این فاکتور به سامانه مودیان ارسال شده؛ ابتدا آن‌جا ابطال کنید' };
 const toast = (msg, bad) => { const t = h('div', { class: 'toast' + (bad ? ' bad' : '') }, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); };
+const MGMT_UI = () => ['admin', 'manager'].includes(state.role); // mirrors server MGMT
+// Void an invoice; settled ones are a refund (sale reversed, stock returned, money out of the drawer). true = done.
+const voidInv = async (id, settled) => {
+  const reason = prompt(settled ? 'ابطال فاکتور تسویه‌شده: مبلغ به مشتری برگردانده می‌شود، سند فروش معکوس و موجودی انبار برگشت می‌خورد.\nدلیل ابطال:' : 'دلیل ابطال');
+  if (!reason || !reason.trim()) return false;
+  await api('POST', `/pos/invoices/${id}/void`, { reason: reason.trim() }); toast('فاکتور ابطال شد'); return true;
+};
 let _notifT = null;
 const kickNotif = () => { clearTimeout(_notifT); _notifT = setTimeout(() => { if (typeof loadNotif === 'function') loadNotif(); }, 150); };
 const guard = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.data?.message || ERR[e.message] || ERR[e.data?.error] || 'خطا: ' + e.message, true); } };

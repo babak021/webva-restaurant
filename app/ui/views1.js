@@ -129,14 +129,15 @@ V.pos = async (box) => {
           await api('POST', `/pos/invoices/${id}/settle`, { payments: p }); toast('تسویه شد'); selected = null;
           detail.replaceChildren(h('p', { class: 'ok-msg' }, 'فاکتور تسویه شد.'), btn('چاپ فاکتور', () => printReceipt(id), 'primary')); refresh(); drawToday(); setTimeout(() => { if (selected === null && detail.querySelector('.ok-msg')) detail.replaceChildren(h('p', { class: 'muted' }, 'یک فاکتور را برای مشاهده و تسویه انتخاب کنید.')); }, 30000); }) },
         h('h4', {}, 'روش تسویه حساب'), Object.entries(PAY).map(([k, m]) => row(k, m)), h('div', { class: 'pay-left' }, left), h('button', { class: 'primary', disabled: !ready || undefined, title: ready ? '' : 'هنوز همه آیتم‌ها تحویل نشده‌اند' }, 'تسویه نهایی'), ready ? null : h('small', { class: 'muted' }, 'تسویه پس از تحویل همه آیتم‌ها ممکن است.')),
-      h('div', { class: 'row-actions' }, btn('چاپ فاکتور (حرارتی)', () => printReceipt(id)), state.role === 'admin' ? btn('ابطال فاکتور', async () => { const reason = prompt('دلیل ابطال'); if (reason) { await api('POST', `/pos/invoices/${id}/void`, { reason }); detail.replaceChildren(); refresh(); } }, 'danger') : null));
+      h('div', { class: 'row-actions' }, btn('چاپ فاکتور (حرارتی)', () => printReceipt(id)), MGMT_UI() ? btn('ابطال فاکتور', async () => { if (await voidInv(id)) { detail.replaceChildren(); refresh(); } }, 'danger') : null));
     upd();
   });
   const todayBox = h('div', { class: 'todaybox' });
-  const drawToday = async () => { const today = await api('GET', '/pos/invoices?status=settled&today=1'); todayBox.replaceChildren(table([['فاکتور', (i) => fa(i.number)], ['میز / مکان', (i) => place(i)], ['مبلغ', (i) => moneyN(i.payable_toman)], ['نحوه تسویه', (i) => h('span', { class: 'chips' }, i.payments.map((p) => h('i', { class: 'pm-chip pm-' + p.method }, `${PAY[p.method]?.[0] || p.method}: ${fa(p.amount_toman)}`)))], ['', (i) => btn('چاپ', () => printReceipt(i.id))]], today, 'امروز فاکتوری تسویه نشده')); };
+  const drawToday = async () => { const today = await api('GET', '/pos/invoices?status=settled&today=1'); todayBox.replaceChildren(table([['فاکتور', (i) => fa(i.number)], ['میز / مکان', (i) => place(i)], ['مبلغ', (i) => moneyN(i.payable_toman)], ['نحوه تسویه', (i) => h('span', { class: 'chips' }, i.payments.map((p) => h('i', { class: 'pm-chip pm-' + p.method }, `${PAY[p.method]?.[0] || p.method}: ${fa(p.amount_toman)}`)))], ['', (i) => h('span', { class: 'row-actions' }, btn('چاپ', () => printReceipt(i.id)), MGMT_UI() ? btn('ابطال', async () => { if (await voidInv(i.id, true)) drawToday(); }, 'mini danger') : null)]], today, 'امروز فاکتوری تسویه نشده')); };
   await drawToday();
   box.replaceChildren(shiftBox,
-    h('div', { class: 'row-actions' }, btn('+ ثبت سفارش جدید', () => orderPage({ tables, tree, onDone: () => { toast('سفارش ثبت شد'); refresh(); } }), 'primary')),
+    h('div', { class: 'row-actions' }, btn('+ ثبت سفارش جدید', () => orderPage({ tables, tree, onDone: () => { toast('سفارش ثبت شد'); refresh(); } }), 'primary'),
+      MGMT_UI() ? btn('ابطال فاکتور با شماره…', async () => { const n = digits(prompt('شماره فاکتور تسویه‌شده:') || ''); if (n && await voidInv(n, true)) { refresh(); drawToday(); } }, 'danger') : null),
     h('div', { class: 'pos-grid' }, h('section', {}, colUnsettled), h('section', {}, colPrep), h('section', { class: 'pdetail-wrap' }, detail)),
     h('h3', {}, 'تسویه‌شده‌های امروز'),
     todayBox);
