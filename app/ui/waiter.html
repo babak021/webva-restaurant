@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e0e5ec">
+<title>اپ مدیریت سالن</title>
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/waiter.css">
+</head>
+<body>
+<main id="wApp">
+  <div id="wPair" class="wcenter" hidden>
+    <h1>اپ مدیریت سالن</h1>
+    <p>برای اتصال، در برنامه رومیزی به «تنظیمات › اپ مدیریت سالن» بروید و کد QR را با دوربین گوشی اسکن کنید.</p>
+    <p id="wPairMsg" class="wmuted"></p>
+  </div>
+  <div id="wMain" hidden>
+    <header class="whead"><b id="wTitle">سالن</b><span id="wConn" class="wdot" role="img" aria-label="وضعیت اتصال به سرور"></span></header>
+    <section id="wBody"></section>
+    <nav class="wnav" aria-label="بخش‌ها">
+      <button data-t="tables">میزها</button><button data-t="order">ثبت سفارش</button><button data-t="ready">تحویل<span id="wReadyN" class="wbadge" hidden>0</span></button>
+    </nav>
+  </div>
+  <div id="wToast" role="status" aria-live="polite"></div>
+</main>
+<script src="/waiter.js"></script>
+</body>
+</html>
