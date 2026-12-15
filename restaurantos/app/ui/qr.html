@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#100e0b">
+<title>منو</title>
+<base href="/"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/qr.css">
+</head><body>
+<div id="splash" role="status" aria-label="در حال بارگذاری منو"><p id="splashName" hidden></p><div class="sk"><i></i><i></i><i></i><i></i><i></i></div></div>
+<div id="app" hidden>
+  <header class="hero">
+    <div class="hero-in">
+      <img id="logo" alt="" hidden>
+      <div class="ht"><h1 id="rname"></h1><p class="tbl"><span id="tname"></span><span id="zname"></span></p></div>
+    </div>
+    <div class="quick">
+      <button id="callW" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h16M6 18a6 6 0 0 1 12 0M12 8V6M10 6h4"/></svg>گارسون</button>
+      <button id="callB" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>صورتحساب</button>
+    </div>
+    <p id="callMsg" role="status" hidden></p>
+  </header>
+  <div class="searchrow"><label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 21l-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z"/></svg><input id="q" type="search" placeholder="جستجو در منو…" aria-label="جستجو در منو" autocomplete="off" enterkeyhint="search"></label></div>
+  <nav id="top" class="chips" aria-label="دسته‌بندی"></nav>
+  <nav id="sub" class="chips sub" aria-label="گروه" hidden></nav>
+  <main id="items"></main>
+  <div id="empty" hidden>موردی پیدا نشد</div>
+  <footer class="site-footer"><span>© پیشگامان فناوری وارنا (WEBVA)</span><a href="https://webva.ir" target="_blank" rel="noopener">webva.ir</a></footer>
+</div>
+<div id="sheet" hidden role="dialog" aria-modal="true" aria-label="جزئیات"><div class="sheet-box"><i class="grab" aria-hidden="true"></i><button id="sheetX" class="x" type="button" aria-label="بستن">✕</button><div id="sheetBody"></div></div></div>
+<div id="bar" hidden><div class="bar-in"><button id="cartBtn" type="button"><span id="cnt">۰</span><b>مشاهده سبد سفارش</b></button></div></div>
+<div id="cart" hidden role="dialog" aria-modal="true" aria-label="سبد سفارش"><div class="sheet-box"><i class="grab" aria-hidden="true"></i><button id="cartX" class="x" type="button" aria-label="بستن">✕</button><h2>سبد سفارش شما</h2><div id="cartList"></div><textarea id="note" rows="2" maxlength="200" placeholder="توضیح برای آشپزخانه (اختیاری) — مثلاً بدون پیاز" aria-label="توضیح سفارش"></textarea><button id="send" type="button">ثبت نهایی سفارش</button><p class="hint">قیمت کل پس از دریافت سفارش توسط صندوق اعلام می‌شود.</p></div></div>
+<div id="done" hidden><div class="done-box"><div class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h2>سفارش شما ثبت شد</h2><p>شماره پیگیری: <b id="doneNo"></b></p><p class="hint">سفارش به بخش مربوطه ارسال شد. لطفاً منتظر بمانید.</p><button id="more" type="button">سفارش بیشتر</button></div></div>
+<div id="fail" hidden><div class="done-box"><h2 id="failTitle">منو در دسترس نیست</h2><p class="hint" id="failMsg">لطفاً به گارسون اطلاع دهید.</p></div></div>
+<div id="prev" hidden role="dialog" aria-modal="true"><div class="sheet-box">
+  <h2>این میز سفارش باز دارد</h2>
+  <p class="hint">صورتحساب شماره <b id="prevBill"></b> هنوز باز است. سفارش جدید به همان صورتحساب اضافه می‌شود و صورتحساب تازه‌ای ساخته نمی‌شود.</p>
+  <button id="prevYes" type="button">افزودن سفارش به سفارش قبلی</button>
+  <button id="prevNo" type="button" class="ghost">فقط مشاهده منو</button>
+</div></div>
+<div id="toast" role="status" hidden></div>
+<script src="/qr.js"></script>
+</body></html>

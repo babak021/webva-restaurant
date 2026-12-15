@@ -1,0 +1,15 @@
+[
+  {"key":"dashboard","title":"داشبورد","core":true,"deps":[],"roles":["admin","cashier","accountant","manager"]},
+  {"key":"menu","title":"منو","core":true,"deps":[],"roles":["admin","cashier","manager"]},
+  {"key":"settings","title":"تنظیمات","core":true,"deps":[],"roles":["admin","manager"]},
+  {"key":"orders","title":"سفارشات","core":false,"deps":["menu"],"roles":["admin","cashier","manager","station"]},
+  {"key":"pos","title":"صندوق","core":false,"deps":["orders"],"roles":["admin","cashier","manager"]},
+  {"key":"tables","title":"میزها","core":false,"deps":[],"roles":["admin","cashier","manager"]},
+  {"key":"reservations","title":"رزرواسیون میز","core":false,"deps":["tables"],"roles":["admin","cashier","manager"]},
+  {"key":"qr_menu","title":"نمایش منو با QR","core":false,"deps":["menu"],"roles":["admin","manager"]},
+  {"key":"qr_order","title":"سفارش با QR","core":false,"deps":["qr_menu","orders","tables"],"roles":["admin","manager"]},
+  {"key":"inventory","title":"انبار","core":false,"deps":[],"roles":["admin","accountant","manager"]},
+  {"key":"accounting","title":"حسابداری","core":false,"deps":[],"roles":["admin","accountant","manager"]},
+  {"key":"reports","title":"گزارش مالی","core":false,"deps":[],"roles":["admin","accountant","manager"]},
+  {"key":"crm","title":"باشگاه مشتریان","core":false,"deps":[],"roles":["admin","manager","cashier","accountant"]}
+]

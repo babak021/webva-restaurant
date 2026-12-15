@@ -1,0 +1,64 @@
+{
+  "name": "restaurant-os",
+  "version": "1.0.0",
+  "private": true,
+  "main": "app/main.js",
+  "scripts": {
+    "start": "node app/server/index.js",
+    "test": "node --test --test-force-exit tests/*.test.js",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.1.1",
+    "express": "^5.3.0",
+    "qrcode-generator": "^2.0.4",
+    "selfsigned": "^5.5.0"
+  },
+  "description": "سامانه مدیریتی رستوران",
+  "author": {
+    "name": "پیشگامان فناوری وارنا (WEBVA)",
+    "email": "info@webva.ir",
+    "url": "https://webva.ir"
+  },
+  "build": {
+    "appId": "ir.webva.restaurantos",
+    "productName": "سامانه مدیریتی رستوران",
+    "executableName": "RestaurantOS",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "app/**/*",
+      "package.json",
+      "!app/**/*.test.js"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "legalTrademarks": "WEBVA"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "language": "1065"
+    },
+    "copyright": "© پیشگامان فناوری وارنا (WEBVA) — webva.ir"
+  },
+  "devDependencies": {
+    "electron": "^45.3.2",
+    "electron-builder": "^26.18.0"
+  },
+  "homepage": "https://webva.ir"
+}
