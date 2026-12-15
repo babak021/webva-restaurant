@@ -99,7 +99,9 @@ function ordersRouter(db, audit, printing) {
     if (req.user.role === 'station' && req.user.station !== it.station) return res.status(403).json({ error: 'forbidden' });
     const to = req.body?.status;
     if (req.user.scope === 'waiter' && to !== 'delivered') return res.status(403).json({ error: 'forbidden' });
-    const ok = it.inv_status === 'open' && (NEXT[it.status] === to || (to === 'cancelled' && NEXT[it.status] && req.user.role !== 'station'));
+    // management may also remove an already delivered line from an open bill (wrong item rung up); kitchen flow unchanged
+    const mgmtFix = to === 'cancelled' && it.status === 'delivered' && MGMT.includes(req.user.role);
+    const ok = it.inv_status === 'open' && (NEXT[it.status] === to || (to === 'cancelled' && NEXT[it.status] && req.user.role !== 'station') || mgmtFix);
     if (!['preparing', 'ready', 'delivered', 'cancelled'].includes(to)) return res.status(400).json({ error: 'invalid_status' });
     if (!ok) return res.status(409).json({ error: 'invalid_transition' });
     db.transaction(() => { db.prepare("UPDATE invoice_items SET status=?, delivered_at=CASE WHEN ?='delivered' THEN CURRENT_TIMESTAMP ELSE delivered_at END WHERE id=?").run(to, to, it.id); recalcTable(db, it.table_id); })();

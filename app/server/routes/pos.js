@@ -1,6 +1,6 @@
 const express = require('express');
 const MGMT = ['admin', 'manager']; // management tier: owner + manager
-const { invoiceView, invoiceTotal, recalcTable, discountFor, getSetting } = require('../lib');
+const { invoiceView, invoiceTotal, recalcTable, discountFor, getSetting, openInvoice } = require('../lib');
 const { parseToman, str, rdiv } = require('../util');
 const { isEffective } = require('../modules');
 const { consumeForInvoice, snapshotCosts, move } = require('../stock');
@@ -107,44 +107,80 @@ function posRouter(db, audit) {
     res.json(invoiceView(db, inv.id));
   });
 
-  // Void: open invoice = cancel the bill. Settled invoice = refund: reverse its sale/COGS vouchers, return consumed stock,
-  // take back loyalty points and take the money out of the voiding cashier's drawer (shift close). One transaction: all or nothing.
-  r.post('/invoices/:id/void', (req, res) => {
-    if (!MGMT.includes(req.user.role)) return res.status(403).json({ error: 'forbidden' });
-    const reason = str(req.body?.reason, 300);
-    if (!reason) return res.status(400).json({ error: 'reason_required' });
-    const inv = db.prepare('SELECT * FROM invoices WHERE id=?').get(req.params.id);
-    if (!inv) return res.status(404).json({ error: 'not_found' });
-    if (inv.status === 'void') return res.status(409).json({ error: 'already_void' });
-    const ein = inv.status === 'settled' && db.prepare('SELECT id, status FROM einvoices WHERE invoice_id=?').get(inv.id);
-    if (ein && ['exported', 'sent_manual'].includes(ein.status)) return res.status(409).json({ error: 'einvoice_sent' }); // already reported to the tax system: cancel there first
-    const ref = `invoice:${inv.id}`;
-    try {
-      db.transaction(() => {
-        if (inv.status === 'settled') {
-          const own = shiftOf(req.user), orig = db.prepare('SELECT id FROM shifts WHERE id=? AND closed_at IS NULL').get(inv.shift_id);
-          for (const v of db.prepare("SELECT id FROM journal_vouchers WHERE ref=? AND source IN ('sale','cogs') AND id NOT IN (SELECT original_id FROM voucher_reversals)").all(ref))
-            ledger.reverse(db, v.id, `ابطال فاکتور ${inv.id}: ${reason}`, req.user.id);
-          for (const m of db.prepare("SELECT item_id, qty_delta, value_delta_toman FROM stock_moves WHERE ref=? AND type='consume'").all(ref))
-            move(db, { itemId: m.item_id, type: 'adjust', qtyDelta: -m.qty_delta, valueDelta: -m.value_delta_toman, reason: 'ابطال فاکتور', ref: `void:${ref}`, userId: req.user.id });
-          for (const p of db.prepare('SELECT customer_id, SUM(delta) d FROM points_log WHERE ref=? GROUP BY customer_id HAVING d > 0').all(ref)) {
-            const have = db.prepare('SELECT points FROM customers WHERE id=?').get(p.customer_id).points, take = Math.min(have, p.d); // points already spent cannot go below zero
-            db.prepare('UPDATE customers SET points = points - ? WHERE id=?').run(take, p.customer_id);
-            db.prepare('INSERT INTO points_log(customer_id, delta, reason, ref, user_id) VALUES (?,?,?,?,?)').run(p.customer_id, -take, 'ابطال فاکتور', ref, req.user.id);
-          }
-          if (ein) db.prepare('DELETE FROM einvoices WHERE id=?').run(ein.id); // draft/failed: never sent, just drop it
-          db.prepare("UPDATE invoices SET status='void', void_reason=?, voided_at=CURRENT_TIMESTAMP, void_shift_id=? WHERE id=?").run(reason, own?.id ?? orig?.id ?? null, inv.id);
-        } else {
-          db.prepare("UPDATE invoices SET status='void', void_reason=?, voided_at=CURRENT_TIMESTAMP WHERE id=?").run(reason, inv.id);
-          recalcTable(db, inv.table_id);
-        }
-      })();
-    } catch (e) {
-      if (e instanceof ledger.AcctError) return res.status(e.status).json({ error: e.code });
-      throw e;
+  // Settled invoice refund: reverse its sale/COGS vouchers, return consumed stock, take back loyalty points and take the money
+  // out of the refunding cashier's drawer (shift close). Call inside a transaction.
+  const refund = (inv, reason, user, ein) => {
+    const ref = `invoice:${inv.id}`, own = shiftOf(user), orig = db.prepare('SELECT id FROM shifts WHERE id=? AND closed_at IS NULL').get(inv.shift_id);
+    for (const v of db.prepare("SELECT id FROM journal_vouchers WHERE ref=? AND source IN ('sale','cogs') AND id NOT IN (SELECT original_id FROM voucher_reversals)").all(ref))
+      ledger.reverse(db, v.id, `ابطال فاکتور ${inv.id}: ${reason}`, user.id);
+    for (const m of db.prepare("SELECT item_id, qty_delta, value_delta_toman FROM stock_moves WHERE ref=? AND type='consume'").all(ref))
+      move(db, { itemId: m.item_id, type: 'adjust', qtyDelta: -m.qty_delta, valueDelta: -m.value_delta_toman, reason: 'ابطال فاکتور', ref: `void:${ref}`, userId: user.id });
+    for (const p of db.prepare('SELECT customer_id, SUM(delta) d FROM points_log WHERE ref=? GROUP BY customer_id HAVING d > 0').all(ref)) {
+      const have = db.prepare('SELECT points FROM customers WHERE id=?').get(p.customer_id).points, take = Math.min(have, p.d); // points already spent cannot go below zero
+      db.prepare('UPDATE customers SET points = points - ? WHERE id=?').run(take, p.customer_id);
+      db.prepare('INSERT INTO points_log(customer_id, delta, reason, ref, user_id) VALUES (?,?,?,?,?)').run(p.customer_id, -take, 'ابطال فاکتور', ref, user.id);
     }
+    if (ein) db.prepare('DELETE FROM einvoices WHERE id=?').run(ein.id); // draft/failed: never sent, just drop it
+    db.prepare("UPDATE invoices SET status='void', void_reason=?, voided_at=CURRENT_TIMESTAMP, void_shift_id=? WHERE id=?").run(reason, own?.id ?? orig?.id ?? null, inv.id);
+  };
+  // Shared guards for void/correct. Returns [inv, ein, reason] or sends the error and returns null.
+  const loadForVoid = (req, res) => {
+    if (!MGMT.includes(req.user.role)) return res.status(403).json({ error: 'forbidden' }), null;
+    const reason = str(req.body?.reason, 300);
+    if (!reason) return res.status(400).json({ error: 'reason_required' }), null;
+    const inv = db.prepare('SELECT * FROM invoices WHERE id=?').get(req.params.id);
+    if (!inv) return res.status(404).json({ error: 'not_found' }), null;
+    if (inv.status === 'void') return res.status(409).json({ error: 'already_void' }), null;
+    const ein = inv.status === 'settled' && db.prepare('SELECT id, status FROM einvoices WHERE invoice_id=?').get(inv.id);
+    if (ein && ['exported', 'sent_manual'].includes(ein.status)) return res.status(409).json({ error: 'einvoice_sent' }), null; // already reported to the tax system: cancel there first
+    return [inv, ein, reason];
+  };
+  const acct = (res, fn) => { try { return fn(); } catch (e) { if (e instanceof ledger.AcctError) { res.status(e.status).json({ error: e.code }); return undefined; } throw e; } };
+
+  // Void: open invoice = cancel the bill; settled invoice = refund (see refund()). One transaction: all or nothing.
+  r.post('/invoices/:id/void', (req, res) => {
+    const g = loadForVoid(req, res); if (!g) return;
+    const [inv, ein, reason] = g;
+    const done = acct(res, () => db.transaction(() => {
+      if (inv.status === 'settled') refund(inv, reason, req.user, ein);
+      else { db.prepare("UPDATE invoices SET status='void', void_reason=?, voided_at=CURRENT_TIMESTAMP WHERE id=?").run(reason, inv.id); recalcTable(db, inv.table_id); }
+      return true;
+    })());
+    if (!done) return;
     audit(req.user, 'invoice.void', String(inv.id), { reason, was: inv.status });
     res.json(invoiceView(db, inv.id));
+  });
+
+  // Correct a settled invoice: refund it and reopen a copy on the same table with the fixed quantities (0 = remove line).
+  // The copy is an open invoice: add items, change customer, then settle again with the right payment. Prices stay as originally charged.
+  r.post('/invoices/:id/correct', (req, res) => {
+    const g = loadForVoid(req, res); if (!g) return;
+    const [inv, ein, reason] = g;
+    if (inv.status !== 'settled') return res.status(409).json({ error: 'not_settled' }); // open invoices are edited in place
+    if (openInvoice(db, inv.table_id)) return res.status(409).json({ error: 'table_busy' });
+    const items = db.prepare("SELECT * FROM invoice_items WHERE invoice_id=? AND status!='cancelled' ORDER BY id").all(inv.id);
+    const want = new Map(items.map((i) => [i.id, i.qty]));
+    const lines = req.body?.lines;
+    if (lines !== undefined) {
+      if (!Array.isArray(lines) || lines.length > 100) return res.status(400).json({ error: 'invalid_lines' });
+      for (const l of lines) {
+        if (!want.has(l?.id) || !Number.isInteger(l?.qty) || l.qty < 0 || l.qty > 999) return res.status(400).json({ error: 'invalid_lines' });
+        want.set(l.id, l.qty);
+      }
+    }
+    const keep = items.filter((i) => want.get(i.id) > 0);
+    if (!keep.length) return res.status(400).json({ error: 'empty_invoice' }); // nothing left: that is a void, not a correction
+    const newId = acct(res, () => db.transaction(() => {
+      const id = db.prepare("INSERT INTO invoices(table_id, status, customer_id) VALUES (?, 'open', ?)").run(inv.table_id, inv.customer_id).lastInsertRowid;
+      const ins = db.prepare("INSERT INTO invoice_items(invoice_id, menu_item_id, name, station, qty, unit_price_toman, note, source, round_no, status, delivered_at) VALUES (?,?,?,?,?,?,?,'staff',1,'delivered',CURRENT_TIMESTAMP)");
+      keep.forEach((i) => ins.run(id, i.menu_item_id, i.name, i.station, want.get(i.id), i.unit_price_toman, i.note));
+      refund(inv, `اصلاح؛ فاکتور جدید ${id}: ${reason}`, req.user, ein);
+      recalcTable(db, inv.table_id);
+      return id;
+    })());
+    if (!newId) return;
+    audit(req.user, 'invoice.correct', String(inv.id), { reason, new_invoice: newId });
+    res.status(201).json({ voided: invoiceView(db, inv.id), invoice: invoiceView(db, newId) });
   });
 
   r.post('/shifts/open', (req, res) => {

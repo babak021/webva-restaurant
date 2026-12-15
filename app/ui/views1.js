@@ -119,7 +119,8 @@ V.pos = async (box) => {
     const ready = v.items.every((i) => ['delivered', 'cancelled'].includes(i.status));
     detail.replaceChildren(
       h('div', { class: 'dhead' }, h('h3', {}, `فاکتور ${fa(v.number)} — ${place(v)}`), h('span', { class: 'badge-st ' + (ready ? 'red' : 'amber') }, ready ? 'تسویه‌نشده' : 'در حال آماده‌سازی')),
-      table([['آیتم', (i) => i.name], ['دور', (i) => (i.round_no ? fa(i.round_no) : '—')], ['تعداد', (i) => fa(i.qty)], ['وضعیت', (i) => h('span', { class: 'st st-' + i.status }, ISTATUS[i.status])], ['مبلغ', (i) => moneyN(i.qty * i.unit_price_toman)]], v.items),
+      table([['آیتم', (i) => i.name], ['دور', (i) => (i.round_no ? fa(i.round_no) : '—')], ['تعداد', (i) => fa(i.qty)], ['وضعیت', (i) => h('span', { class: 'st st-' + i.status }, ISTATUS[i.status])], ['مبلغ', (i) => moneyN(i.qty * i.unit_price_toman)],
+        ...(MGMT_UI() ? [['', (i) => (i.status === 'cancelled' ? null : btn('حذف', async () => { if (!confirm(`«${i.name}» از فاکتور حذف شود؟`)) return; await api('PUT', `/orders/items/${i.id}/status`, { status: 'cancelled' }); toast('آیتم حذف شد'); openInv(id); }, 'mini danger'))]] : [])], v.items),
       h('div', { class: 'dsum' }, h('span', {}, 'جمع: ', moneyN(v.total_toman)), v.discount_toman !== '0' ? h('span', {}, 'تخفیف: ', moneyN(v.discount_toman)) : null, h('b', {}, 'قابل پرداخت: ', moneyN(v.payable_toman))),
       h('form', { class: 'row', onsubmit: guard(async (e) => { e.preventDefault(); const q = digits(formData(e.target).mobile);
           const c = (await api('GET', '/pos/customers?q=' + encodeURIComponent(q)))[0]; if (!c) return toast('مشتری پیدا نشد', true);
@@ -133,11 +134,34 @@ V.pos = async (box) => {
     upd();
   });
   const todayBox = h('div', { class: 'todaybox' });
-  const drawToday = async () => { const today = await api('GET', '/pos/invoices?status=settled&today=1'); todayBox.replaceChildren(table([['فاکتور', (i) => fa(i.number)], ['میز / مکان', (i) => place(i)], ['مبلغ', (i) => moneyN(i.payable_toman)], ['نحوه تسویه', (i) => h('span', { class: 'chips' }, i.payments.map((p) => h('i', { class: 'pm-chip pm-' + p.method }, `${PAY[p.method]?.[0] || p.method}: ${fa(p.amount_toman)}`)))], ['', (i) => h('span', { class: 'row-actions' }, btn('چاپ', () => printReceipt(i.id)), MGMT_UI() ? btn('ابطال', async () => { if (await voidInv(i.id, true)) drawToday(); }, 'mini danger') : null)]], today, 'امروز فاکتوری تسویه نشده')); };
+  // Correct a settled invoice: pick the right quantities (0 = remove), give a reason; the server refunds it and reopens a fixed copy to settle again.
+  const correctInv = guard(async (id) => {
+    const v = await api('GET', '/pos/invoices/' + id);
+    if (v.status !== 'settled') return toast('فقط فاکتور تسویه‌شده اصلاح می‌شود؛ فاکتور باز را مستقیم ویرایش کنید', true);
+    const live = v.items.filter((i) => i.status !== 'cancelled'), qty = {};
+    const reason = h('input', { type: 'text', maxlength: 300, placeholder: 'مثلاً: آیتم اشتباه ثبت شده بود' });
+    let close;
+    const send = guard(async (e) => {
+      e.preventDefault();
+      if (!reason.value.trim()) return toast('دلیل اصلاح را بنویسید', true);
+      const lines = live.map((i) => ({ id: i.id, qty: Number(digits(qty[i.id].value)) || 0 }));
+      const r = await api('POST', `/pos/invoices/${id}/correct`, { reason: reason.value.trim(), lines });
+      close(); toast(`فاکتور ${fa(id)} برگشت خورد؛ فاکتور اصلاحی ${fa(r.invoice.number)} باز شد. آیتم اضافه کنید و دوباره تسویه کنید.`);
+      drawToday(); openInv(r.invoice.id);
+    });
+    close = modal(`اصلاح فاکتور ${fa(v.number)} — ${place(v)}`,
+      h('p', { class: 'muted' }, 'این فاکتور برگشت می‌خورد (مبلغ به مشتری، مواد به انبار) و یک فاکتور باز با تعداد درست روی همین میز ساخته می‌شود. آیتم جدید را بعد از آن با «ثبت سفارش» اضافه کنید.'),
+      h('form', { onsubmit: send },
+        table([['آیتم', (i) => i.name], ['تعداد قبلی', (i) => fa(i.qty)], ['تعداد درست (۰ = حذف)', (i) => (qty[i.id] = h('input', { type: 'text', inputmode: 'numeric', value: String(i.qty), size: 4 }))], ['قیمت واحد', (i) => moneyN(i.unit_price_toman)]], live),
+        h('label', {}, 'دلیل اصلاح', reason),
+        h('div', { class: 'row-actions' }, h('button', { class: 'primary' }, 'ثبت اصلاح'))));
+  });
+  const drawToday = async () => { const today = await api('GET', '/pos/invoices?status=settled&today=1'); todayBox.replaceChildren(table([['فاکتور', (i) => fa(i.number)], ['میز / مکان', (i) => place(i)], ['مبلغ', (i) => moneyN(i.payable_toman)], ['نحوه تسویه', (i) => h('span', { class: 'chips' }, i.payments.map((p) => h('i', { class: 'pm-chip pm-' + p.method }, `${PAY[p.method]?.[0] || p.method}: ${fa(p.amount_toman)}`)))], ['', (i) => h('span', { class: 'row-actions' }, btn('چاپ', () => printReceipt(i.id)), MGMT_UI() ? [btn('اصلاح', () => correctInv(i.id), 'mini'), btn('ابطال', async () => { if (await voidInv(i.id, true)) drawToday(); }, 'mini danger')] : null)]], today, 'امروز فاکتوری تسویه نشده')); };
   await drawToday();
   box.replaceChildren(shiftBox,
     h('div', { class: 'row-actions' }, btn('+ ثبت سفارش جدید', () => orderPage({ tables, tree, onDone: () => { toast('سفارش ثبت شد'); refresh(); } }), 'primary'),
-      MGMT_UI() ? btn('ابطال فاکتور با شماره…', async () => { const n = digits(prompt('شماره فاکتور تسویه‌شده:') || ''); if (n && await voidInv(n, true)) { refresh(); drawToday(); } }, 'danger') : null),
+      MGMT_UI() ? [btn('اصلاح فاکتور با شماره…', () => { const n = digits(prompt('شماره فاکتور تسویه‌شده:') || ''); if (n) correctInv(n); }),
+        btn('ابطال فاکتور با شماره…', async () => { const n = digits(prompt('شماره فاکتور تسویه‌شده:') || ''); if (n && await voidInv(n, true)) { refresh(); drawToday(); } }, 'danger')] : null),
     h('div', { class: 'pos-grid' }, h('section', {}, colUnsettled), h('section', {}, colPrep), h('section', { class: 'pdetail-wrap' }, detail)),
     h('h3', {}, 'تسویه‌شده‌های امروز'),
     todayBox);

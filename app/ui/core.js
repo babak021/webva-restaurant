@@ -29,7 +29,8 @@ const ERR = { license_required: 'دوره آزمایشی/لایسنس تمام �
   no_open_shift: 'ابتدا شیفت صندوق را باز کنید', invalid: 'اطلاعات وارد شده نامعتبر است', mobile_exists: 'این شماره قبلاً ثبت شده', unbalanced: 'سند متوازن نیست', period_closed: 'دوره مالی بسته است',
   sms_not_configured: 'پنل پیامک تنظیم نشده', exceeds_stock: 'بیشتر از موجودی است', invalid_transition: 'تغییر وضعیت مجاز نیست', duplicate_sayad: 'شناسه صیاد تکراری است', invalid_license: 'لایسنس نامعتبر است یا برای این دستگاه نیست',
   already_setup: 'راه‌اندازی اولیه قبلاً انجام شده است؛ لطفاً وارد شوید.', username_exists: 'این نام کاربری قبلاً ثبت شده است.',
-  already_void: 'این فاکتور قبلاً ابطال شده است', reason_required: 'دلیل ابطال را بنویسید', einvoice_sent: 'صورتحساب این فاکتور به سامانه مودیان ارسال شده؛ ابتدا آن‌جا ابطال کنید' };
+  already_void: 'این فاکتور قبلاً ابطال شده است', reason_required: 'دلیل ابطال را بنویسید', einvoice_sent: 'صورتحساب این فاکتور به سامانه مودیان ارسال شده؛ ابتدا آن‌جا ابطال کنید',
+  not_settled: 'فقط فاکتور تسویه‌شده اصلاح می‌شود', table_busy: 'این میز الان فاکتور باز دارد؛ اول آن را تسویه یا ابطال کنید', empty_invoice: 'همه آیتم‌ها صفر است؛ به‌جای اصلاح، فاکتور را ابطال کنید', invalid_lines: 'تعدادها نامعتبر است' };
 const toast = (msg, bad) => { const t = h('div', { class: 'toast' + (bad ? ' bad' : '') }, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); };
 const MGMT_UI = () => ['admin', 'manager'].includes(state.role); // mirrors server MGMT
 // Void an invoice; settled ones are a refund (sale reversed, stock returned, money out of the drawer). true = done.

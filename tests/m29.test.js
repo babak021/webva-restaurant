@@ -109,3 +109,45 @@ test('open invoice void still works and frees the table', async () => {
   assert.deepStrictEqual(c.stock(), { qty: 1000, value_toman: 600000 });
   c.server.close();
 });
+
+test('correct a settled invoice: refunded, reopened with fixed qty, settles again; books match the corrected sale', async () => {
+  const c = await boot();
+  const before = { cash: c.bal('1101'), rev: c.bal('4101'), stock: c.stock() };
+  const id = await c.sell(3); // wrong: customer had 2
+  const item = c.db.prepare('SELECT id FROM invoice_items WHERE invoice_id=?').get(id).id;
+  const url = `/api/pos/invoices/${id}/correct`;
+  assert.strictEqual((await c.call('POST', url, { reason: 'x' }, c.cashier)).status, 403);
+  assert.strictEqual((await c.call('POST', url, { lines: [] }, c.admin)).status, 400); // reason required
+  assert.strictEqual((await c.call('POST', url, { reason: 'x', lines: [{ id: 999999, qty: 1 }] }, c.admin)).status, 400);
+  assert.strictEqual((await c.call('POST', url, { reason: 'x', lines: [{ id: item, qty: 0 }] }, c.admin)).json.error, 'empty_invoice');
+  const busy = await c.call('POST', '/api/orders', { table_id: c.table.id, items: [{ item_id: c.kebab.id, qty: 1 }] }, c.cashier);
+  assert.strictEqual((await c.call('POST', url, { reason: 'x' }, c.admin)).json.error, 'table_busy');
+  await c.void(busy.json.invoice_id);
+
+  const r = await c.call('POST', url, { reason: 'تعداد اشتباه', lines: [{ id: item, qty: 2 }] }, c.admin);
+  assert.strictEqual(r.status, 201, JSON.stringify(r.json));
+  assert.strictEqual(r.json.voided.status, 'void');
+  assert.match(r.json.voided.void_reason, new RegExp(`فاکتور جدید ${r.json.invoice.id}`));
+  assert.deepStrictEqual([r.json.invoice.status, r.json.invoice.customer_id, r.json.invoice.payable_toman], ['open', c.cu.id, '200000']);
+  assert.deepStrictEqual(r.json.invoice.items.map((i) => [i.qty, i.status]), [[2, 'delivered']]);
+  assert.deepStrictEqual(c.stock(), before.stock); // refund returned all 3 portions
+  assert.strictEqual((await c.call('POST', url, { reason: 'x' }, c.admin)).json.error, 'already_void');
+
+  const s = await c.call('POST', `/api/pos/invoices/${r.json.invoice.id}/settle`, { payments: [{ method: 'card', amount: 200000 }] }, c.cashier);
+  assert.strictEqual(s.status, 200);
+  assert.strictEqual(c.bal('4101') - before.rev, -200000); // revenue = corrected sale only
+  assert.strictEqual(c.bal('1101') - before.cash, 0); // cash refunded, paid by card instead
+  assert.strictEqual(c.stock().qty, before.stock.qty - 300); // 2 × 150g
+  c.server.close();
+});
+
+test('management can remove a delivered line from an open bill; cashier cannot', async () => {
+  const c = await boot();
+  const o = await c.call('POST', '/api/orders', { table_id: c.table.id, items: [{ item_id: c.kebab.id, qty: 1 }, { item_id: c.kebab.id, qty: 2 }] }, c.cashier);
+  const [a] = o.json.item_ids;
+  for (const s of ['preparing', 'ready', 'delivered']) await c.call('PUT', `/api/orders/items/${a}/status`, { status: s }, c.admin);
+  assert.strictEqual((await c.call('PUT', `/api/orders/items/${a}/status`, { status: 'cancelled' }, c.cashier)).status, 409);
+  assert.strictEqual((await c.call('PUT', `/api/orders/items/${a}/status`, { status: 'cancelled' }, c.admin)).status, 200);
+  assert.strictEqual((await c.call('GET', `/api/pos/invoices/${o.json.invoice_id}`, null, c.admin)).json.total_toman, '200000');
+  c.server.close();
+});
