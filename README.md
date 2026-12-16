@@ -4,7 +4,7 @@
 
 سامانهٔ دسکتاپ فارسی برای مدیریت سفارش، صندوق، انبار و حسابداری رستوران. نسخهٔ ویندوز با Electron ساخته می‌شود؛ داده‌ها در پایگاه محلی SQLite نگهداری می‌شوند.
 
-[دموی تعاملی](demo.html) · [دریافت آخرین نسخه](https://github.com/babak021/businessos/releases/latest) · [گزارش باگ](https://github.com/babak021/businessos/issues/new?template=bug_report.md)
+[دموی تعاملی (نمایش مستقیم)](https://htmlpreview.github.io/?https://raw.githubusercontent.com/babak021/webva-restaurant/main/demo.html) · [بازکردن فایل دمو](https://github.com/babak021/webva-restaurant/blob/main/demo.html) · [دریافت آخرین نسخه](https://github.com/babak021/webva-restaurant/releases/latest) · [گزارش باگ](https://github.com/babak021/webva-restaurant/issues)
 
 > لینک دریافت به صفحهٔ انتشارها می‌رود. اگر هنوز نسخه‌ای منتشر نشده باشد، فایل نصبی برای دانلود وجود ندارد.
 
