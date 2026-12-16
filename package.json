@@ -16,9 +16,8 @@
   },
   "description": "سامانه مدیریتی رستوران",
   "author": {
-    "name": "پیشگامان فناوری وارنا (WEBVA)",
-    "email": "info@webva.ir",
-    "url": "https://webva.ir"
+    "name": "webva",
+    "url": "https://github.com/babak021"
   },
   "build": {
     "appId": "ir.webva.restaurantos",
