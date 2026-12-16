@@ -4,7 +4,7 @@
 
 سامانهٔ دسکتاپ فارسی برای مدیریت سفارش، صندوق، انبار و حسابداری رستوران. نسخهٔ ویندوز با Electron ساخته می‌شود؛ داده‌ها در پایگاه محلی SQLite نگهداری می‌شوند.
 
-[دموی تعاملی (نمایش مستقیم)](https://htmlpreview.github.io/?https://raw.githubusercontent.com/babak021/webva-restaurant/main/demo.html) · [بازکردن فایل دمو](https://github.com/babak021/webva-restaurant/blob/main/demo.html) · [دریافت آخرین نسخه](https://github.com/babak021/webva-restaurant/releases/latest) · [گزارش باگ](https://github.com/babak021/webva-restaurant/issues)
+[مشاهدهٔ دمو و بخش‌های تعاملی](https://babak021.github.io/webva-restaurant/) · [دریافت آخرین نسخه](https://github.com/babak021/webva-restaurant/releases/latest) · [گزارش باگ](https://github.com/babak021/webva-restaurant/issues)
 
 > لینک دریافت به صفحهٔ انتشارها می‌رود. اگر هنوز نسخه‌ای منتشر نشده باشد، فایل نصبی برای دانلود وجود ندارد.
 
@@ -22,11 +22,11 @@ RestaurantOS جریان روزانهٔ رستوران را در یک برنام�
 - **حسابداری:** اسناد، دفتر، گزارش‌های مالی و ثبت گردش‌ها.
 - **میز QR:** نمایش منو و ابزارهای سفارش‌گیری همراه.
 
-## تصویر و دموی برنامه
+## دموی قابل مشاهده
 
-![نمای دموی فارسی RestaurantOS](screenshots/demo-desktop.png)
+![نمای داشبورد دموی فارسی RestaurantOS](screenshots/demo-desktop.png)
 
-[بازکردن فایل دموی فارسی](demo.html) — داشبورد تعاملی با میزها، سفارش‌ها، صندوق و موجودی. دکمه‌ها تغییرهای نمایشی داخل همان صفحه می‌دهند؛ این دمو به سرور یا پایگاه داده وصل نیست و جایگزین تصاویر زندهٔ نسخهٔ نصب‌شده محسوب نمی‌شود.
+[ورود به دمو](https://babak021.github.io/webva-restaurant/) — صفحهٔ اصلی مخزن، با بخش‌های قابل مشاهده و دکمه‌های تعاملی برای میزها، سفارش آشپزخانه و ابطال نمونه. اطلاعات ساختگی‌اند و به سرور یا پایگاه عملیاتی وصل نیستند؛ دمو فقط برای آشنایی با ظاهر و روندهاست.
 
 ## دریافت نسخهٔ ویندوز
 
@@ -75,7 +75,7 @@ npm run dist
 - `docs/` — مستندات فنی
 - `installer/` — تنظیمات نصاب ویندوز
 - `tools/` — ابزارهای نگهداری و امضای لایسنس
-- `demo.html` — دموی تعاملی مستقل
+- `index.html` — صفحهٔ اصلی دموی قابل مشاهده
 
 ## امنیت و داده‌ها
 

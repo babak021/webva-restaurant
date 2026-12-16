@@ -3,6 +3,7 @@ name: Linux CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,6 +36,30 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
           retention-days: 30
+
+  publish-pages:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Prepare demo site only
+        run: |
+          mkdir -p site/app/ui/fonts
+          cp index.html site/index.html
+          cp app/ui/fonts/vazirmatn-*.woff2 site/app/ui/fonts/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
 
   secret-hygiene:
     runs-on: ubuntu-latest
