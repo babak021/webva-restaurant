@@ -6,3 +6,4 @@ data/
 .herenow/
 .env
 *.key
+demo/

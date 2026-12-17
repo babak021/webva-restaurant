@@ -50,14 +50,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
-      - name: Prepare demo site only
-        run: |
-          mkdir -p site/app/ui/fonts
-          cp index.html site/index.html
-          cp app/ui/fonts/vazirmatn-*.woff2 site/app/ui/fonts/
+      - name: Build demo (real UI + recorded sample data)
+        run: node tools/build-demo.js
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: demo
       - id: deployment
         uses: actions/deploy-pages@v4
 
