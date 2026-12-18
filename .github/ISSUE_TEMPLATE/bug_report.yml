@@ -1,0 +1,21 @@
+name: Bug report · گزارش باگ
+description: Something is broken · مشکلی پیش آمده
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Do **not** report security issues here · مشکل امنیتی را اینجا گزارش نکنید (see SECURITY.md)."
+  - type: textarea
+    id: what
+    attributes: {label: "What happened? · چه اتفاقی افتاد؟"}
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes: {label: "Steps to reproduce · مراحل بازتولید"}
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes: {label: "Expected behavior · رفتار مورد انتظار"}
+  - type: input
+    id: version
+    attributes: {label: "Version / OS · نسخه و سیستم‌عامل"}

@@ -1,0 +1,11 @@
+name: Feature request · درخواست قابلیت
+description: Suggest an idea · پیشنهاد جدید
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: {label: "Problem · مسئله چیست؟"}
+    validations: {required: true}
+  - type: textarea
+    id: solution
+    attributes: {label: "Proposed solution · راه‌حل پیشنهادی"}
