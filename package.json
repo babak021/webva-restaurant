@@ -57,7 +57,7 @@
     "copyright": "© پیشگامان فناوری وارنا (WEBVA) — webva.ir"
   },
   "devDependencies": {
-    "electron": "^45.3.2",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0"
   },
   "homepage": "https://webva.ir"
