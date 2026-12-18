@@ -17,7 +17,7 @@
 ### [▶ Live demo · نسخهٔ نمایشی آنلاین](https://babak021.github.io/webva-restaurant/)
 [Download latest · دریافت آخرین نسخه](https://github.com/babak021/webva-restaurant/releases/latest) · [Report a bug · گزارش باگ](https://github.com/babak021/webva-restaurant/issues)
 
-<img src="screenshots/demo-desktop.png" alt="RestaurantOS" width="90%">
+<img src="screenshots/app/dashboard.png" alt="RestaurantOS" width="90%">
 
 </div>
 
