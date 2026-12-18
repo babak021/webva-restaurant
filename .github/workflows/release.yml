@@ -1,0 +1,62 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci
+      - run: npm test
+  build:
+    needs: test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci
+      - run: npm run dist
+      - name: Checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum *.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"; VER="${TAG#v}"
+          cat > notes.md <<'EOF_NOTES'
+          ## RestaurantOS ${VER} · رستوران‌یار ${VER}
+
+          Persian restaurant management: POS, tables, kitchen, inventory and accounting. Local SQLite data.<br>سامانهٔ فارسی مدیریت رستوران: صندوق، میز، آشپزخانه، انبار و حسابداری با داده محلی.
+
+          ### Downloads · دانلود
+          | File | Platform |
+          |---|---|
+          | `Windows installer (.exe)` | Windows x64 installer · نصب‌کننده ویندوز |
+          | `SHA256SUMS.txt` | checksums · چک‌سام |
+
+          ### Verify · راستی‌آزمایی
+          ```powershell
+          Get-FileHash .\<installer>.exe -Algorithm SHA256
+          ```
+          Compare with `SHA256SUMS.txt` · با فایل `SHA256SUMS.txt` مقایسه کنید.
+
+          Built by GitHub Actions from tag `${TAG}` after the test suite passed. · با GitHub Actions از روی تگ `${TAG}` و پس از موفق بودن تست‌ها ساخته شده است.
+
+          Proprietary software © WEBVA · [webva.ir](https://webva.ir) · [Security](https://github.com/babak021/webva-restaurant/blob/main/SECURITY.md)
+
+          EOF_NOTES
+          sed -i "s/\${VER}/$VER/g; s/\${TAG}/$TAG/g" notes.md
+          gh release create "$TAG" dist/*.exe dist/SHA256SUMS.txt --title "RestaurantOS $VER" --notes-file notes.md --verify-tag
